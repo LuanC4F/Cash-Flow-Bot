@@ -73,6 +73,7 @@ class PassphraseEnvelopeModel(BaseModel):
     wrapNonceB64: str
     wrappedDekB64: str
     aadVersion: Literal[1]
+    idleTimeoutMs: int | None = Field(default=None, ge=30_000, le=86_400_000)
 
     @field_validator("saltB64")
     @classmethod

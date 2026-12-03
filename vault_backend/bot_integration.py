@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
 import secrets
@@ -109,8 +110,22 @@ def build_bot_vault_routes(
     return routes
 
 
+def compute_static_build_tag(static_dir: Path | str | None = None) -> str:
+    """Return a short SHA-256 build tag of `index.html` to bust Telegram WebView cache across devices."""
+    candidates: list[Path] = []
+    if static_dir is not None:
+        candidates.append(Path(static_dir) / "index.html")
+    root = Path(__file__).resolve().parent.parent
+    candidates.append(root / "vault_static" / "index.html")
+    candidates.append(root / "miniapp" / "dist" / "index.html")
+    for idx_file in candidates:
+        if idx_file.is_file():
+            return hashlib.sha256(idx_file.read_bytes()).hexdigest()[:10]
+    return "1"
+
+
 async def startup_vault_on_bot(
-    *, runtime: VaultRuntime, bot: Any, webhook_url: str
+    *, runtime: VaultRuntime, bot: Any, webhook_url: str, static_dir: Path | str | None = None
 ) -> PostgresVaultStore | None:
     """Connect & migrate Postgres (if configured) and register the owner-only Menu Button."""
     pg_store: PostgresVaultStore | None = None
@@ -120,7 +135,8 @@ async def startup_vault_on_bot(
         logger.info("Vault Postgres store connected and migrated")
 
     if webhook_url:
-        vault_url = f"{webhook_url.rstrip('/')}/vault/"
+        build_tag = compute_static_build_tag(static_dir)
+        vault_url = f"{webhook_url.rstrip('/')}/vault/?v={build_tag}"
         await configure_owner_menu_button(bot, runtime.config.allowed_user_id, vault_url)
 
     return pg_store

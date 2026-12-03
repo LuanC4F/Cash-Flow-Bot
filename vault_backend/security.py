@@ -46,6 +46,9 @@ class VaultSecurityHeaders(BaseHTTPMiddleware):
                 response.headers.setdefault(k, v)
             if path.startswith("/vault"):
                 response.headers.setdefault("Content-Security-Policy", CSP)
+                if not path.startswith("/vault/assets/"):
+                    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+                    response.headers["Pragma"] = "no-cache"
             if path.startswith("/api/v1"):
                 response.headers["Cache-Control"] = "no-store"
         return response
