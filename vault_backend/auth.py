@@ -36,6 +36,7 @@ class SessionRecord:
     created_at: int
     last_seen_at: int
     expires_at: int
+    ttl_s: int = 43200
     revoked_at: int | None = None
 
 
@@ -81,6 +82,7 @@ class InMemorySessionStore:
             created_at=now,
             last_seen_at=now,
             expires_at=now + ttl_s,
+            ttl_s=ttl_s,
         )
         self._by_hash[token_hash] = rec
         return raw_token, rec
@@ -92,6 +94,7 @@ class InMemorySessionStore:
         if rec is None or rec.revoked_at is not None or rec.expires_at <= now:
             return None
         rec.last_seen_at = now
+        rec.expires_at = max(rec.expires_at, now + rec.ttl_s)
         return rec
 
     def revoke_by_token(self, raw_token: str, now: int) -> bool:

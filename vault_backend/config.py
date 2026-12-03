@@ -72,7 +72,7 @@ def load_config() -> VaultConfig:
         database_url=database_url,
         session_secret=session_secret,
         initdata_max_age_s=_int("TELEGRAM_INITDATA_MAX_AGE_SECONDS", 300, 30, 3600),
-        session_ttl_s=_int("VAULT_SESSION_TTL_SECONDS", 1800, 300, 7200),
+        session_ttl_s=_int("VAULT_SESSION_TTL_SECONDS", 43200, 300, 86400),
         dev_mock_auth=dev_mock_auth,
         is_production=is_production,
     )
