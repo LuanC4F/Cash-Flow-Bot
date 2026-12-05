@@ -629,24 +629,14 @@ Xem báo cáo thu chi và lợi nhuận:
     # Xem chi tiêu hôm nay
     elif data == "chitieu_today":
         from services import sheets
-        from utils.formatting import format_currency, get_category_emoji
+        from utils.formatting import format_today_expense_detail
         
         try:
-            expenses = sheets.get_today_expenses()
-            summary = sheets.get_today_expense_summary()
+            admin_tid = str(query.from_user.id)
+            expenses = sheets.get_today_expenses(shared_tid=admin_tid)
+            summary = sheets.get_today_expense_summary(shared_tid=admin_tid)
             date = sheets.get_local_date()
-            
-            if not expenses:
-                text = f"💸 *CHI TIÊU - {date}*\n\n📭 Chưa có chi tiêu nào hôm nay."
-            else:
-                text = f"💸 *CHI TIÊU - {date}*\n\n"
-                for e in expenses:
-                    emoji = get_category_emoji(e['category'])
-                    text += f"{emoji} *Row {e['row']}*: {format_currency(e['amount'])}\n"
-                    text += f"   📝 {e['description']}\n\n"
-                
-                text += f"━━━━━━━━━━━━━━━━━\n"
-                text += f"💸 *Tổng chi: {format_currency(summary['total'])}*"
+            text = format_today_expense_detail(date, expenses, summary, markdown=True)
             
             await safe_edit(query, text, get_expense_keyboard())
         except Exception as e:
@@ -655,29 +645,15 @@ Xem báo cáo thu chi và lợi nhuận:
     # Thống kê chi tiêu tháng
     elif data == "expense_month":
         from services import sheets
-        from utils.formatting import format_currency, get_month_name, get_category_emoji
+        from utils.formatting import get_month_name, format_month_expense_detail
         
         try:
             summary = sheets.get_month_expense_summary(shared_tid=str(query.from_user.id))
             month_name = get_month_name(summary['month'])
-            
-            text = f"📊 CHI TIÊU {month_name.upper()}/{summary['year']}\n\n"
-            text += f"📊 Số lần chi: {summary['count']}\n"
-            text += f"💸 Tổng chi: {format_currency(summary['total'])}\n\n"
-            
-            if summary['by_category']:
-                text += "📂 Theo loại:\n"
-                for cat, total in summary['by_category'].items():
-                    emoji = get_category_emoji(cat)
-                    label = "Sống chung" if cat == "Shared" else cat
-                    text += f"   {emoji} {label}: {format_currency(total)}\n"
-            
-            # Thêm chi tiêu theo ngày
-            if summary.get('by_day'):
-                text += "\n📅 Theo ngày:\n"
-                sorted_days = sorted(summary['by_day'].items())
-                for day, total in sorted_days:
-                    text += f"   • Ngày {day}: {format_currency(total)}\n"
+            text = format_month_expense_detail(
+                f"📊 CHI TIÊU {month_name.upper()}/{summary['year']}",
+                summary,
+            )
             
             # Tạo keyboard với buttons cho từng ngày có chi tiêu
             keyboard = []
@@ -704,7 +680,7 @@ Xem báo cáo thu chi và lợi nhuận:
     # Xem chi tiết chi tiêu theo ngày
     elif data.startswith("expense_day_"):
         from services import sheets
-        from utils.formatting import format_currency, get_category_emoji, get_month_name
+        from utils.formatting import format_day_expense_detail
         
         try:
             day = int(data.replace("expense_day_", ""))
@@ -714,19 +690,7 @@ Xem báo cáo thu chi và lợi nhuận:
             import config
             month = datetime.now(config.VN_TIMEZONE).month
             year = datetime.now(config.VN_TIMEZONE).year
-            
-            if not expenses:
-                text = f"📅 CHI TIÊU NGÀY {day}/{month}/{year}\n\n📭 Không có chi tiêu."
-            else:
-                total = sum(e['amount'] for e in expenses)
-                text = f"📅 CHI TIÊU NGÀY {day}/{month}/{year}\n\n"
-                text += f"📊 Số lần: {len(expenses)} | 💸 Tổng: {format_currency(total)}\n\n"
-                
-                for i, e in enumerate(expenses, 1):
-                    emoji = get_category_emoji(e['category'])
-                    desc = e['description'] or 'N/A'
-                    text += f"{i}. {emoji} {format_currency(e['amount'])}\n"
-                    text += f"   📝 {desc}\n"
+            text = format_day_expense_detail(day, month, year, expenses)
             
             keyboard = [
                 [InlineKeyboardButton("🔙 Về Tháng", callback_data="expense_month")],
@@ -875,23 +839,19 @@ Xem báo cáo thu chi và lợi nhuận:
     # Thống kê hôm nay
     elif data == "stats_today":
         from services import sheets
-        from utils.formatting import format_currency
+        from utils.formatting import format_period_stats_text
         
         try:
             date = sheets.get_local_date()
-            expense_summary = sheets.get_today_expense_summary()
+            expense_summary = sheets.get_today_expense_summary(shared_tid=str(query.from_user.id))
             sales_summary = sheets.get_today_sales_summary()
-            
-            balance = sales_summary['total_profit'] - expense_summary['total']
-            balance_emoji = "📈" if balance >= 0 else "📉"
-            
-            text = f"📊 *TỔNG KẾT {date}*\n\n"
-            text += f"━━━ *💰 Thu nhập* ━━━\n"
-            text += f"🛒 Bán: {sales_summary['sale_count']} | 📈 Lãi: {format_currency(sales_summary['total_profit'])}\n\n"
-            text += f"━━━ *💸 Chi tiêu* ━━━\n"
-            text += f"📊 Số lần: {expense_summary['count']} | 💸 Tổng: {format_currency(expense_summary['total'])}\n\n"
-            text += f"━━━━━━━━━━━━━━━━━\n"
-            text += f"{balance_emoji} *Còn lại: {format_currency(balance)}*"
+            text = format_period_stats_text(
+                f"📊 *TỔNG KẾT {date}*",
+                sales_summary,
+                expense_summary,
+                include_revenue=False,
+                markdown=True,
+            )
             
             await safe_edit(query, text, get_stats_keyboard())
         except Exception as e:
@@ -900,24 +860,19 @@ Xem báo cáo thu chi và lợi nhuận:
     # Thống kê tháng
     elif data == "stats_month":
         from services import sheets
-        from utils.formatting import format_currency, get_month_name
+        from utils.formatting import get_month_name, format_period_stats_text
         
         try:
-            expense_summary = sheets.get_month_expense_summary()
+            expense_summary = sheets.get_month_expense_summary(shared_tid=str(query.from_user.id))
             sales_summary = sheets.get_month_sales_summary()
             month_name = get_month_name(expense_summary['month'])
-            
-            balance = sales_summary['total_profit'] - expense_summary['total']
-            balance_emoji = "📈" if balance >= 0 else "📉"
-            
-            text = f"📅 *TỔNG KẾT {month_name.upper()}/{expense_summary['year']}*\n\n"
-            text += f"━━━ *💰 Thu nhập* ━━━\n"
-            text += f"🛒 Bán: {sales_summary['sale_count']} | Doanh thu: {format_currency(sales_summary['total_revenue'])}\n"
-            text += f"📈 Lợi nhuận: {format_currency(sales_summary['total_profit'])}\n\n"
-            text += f"━━━ *💸 Chi tiêu* ━━━\n"
-            text += f"📊 Số lần: {expense_summary['count']} | 💸 Tổng: {format_currency(expense_summary['total'])}\n\n"
-            text += f"━━━━━━━━━━━━━━━━━\n"
-            text += f"{balance_emoji} *Còn lại: {format_currency(balance)}*"
+            text = format_period_stats_text(
+                f"📅 *TỔNG KẾT {month_name.upper()}/{expense_summary['year']}*",
+                sales_summary,
+                expense_summary,
+                include_revenue=True,
+                markdown=True,
+            )
             
             await safe_edit(query, text, get_stats_keyboard())
         except Exception as e:
@@ -929,7 +884,7 @@ Xem báo cáo thu chi và lợi nhuận:
         from utils.formatting import get_month_name
         
         try:
-            available = sheets.get_available_months()
+            available = sheets.get_available_months(shared_tid=str(query.from_user.id))
             
             if not available:
                 await query.answer("❌ Không có dữ liệu tháng cũ.", show_alert=True)
@@ -960,7 +915,7 @@ Xem báo cáo thu chi và lợi nhuận:
     # Thống kê tháng cũ cụ thể
     elif data.startswith("stats_histmonth_"):
         from services import sheets
-        from utils.formatting import format_currency, get_month_name, get_category_emoji
+        from utils.formatting import get_month_name, format_period_stats_text
         
         try:
             parts = data.replace("stats_histmonth_", "").split("_")
@@ -968,27 +923,18 @@ Xem báo cáo thu chi và lợi nhuận:
             year = int(parts[1])
             month_name = get_month_name(month)
             
-            expense_summary = sheets.get_month_expense_summary(month, year)
+            expense_summary = sheets.get_month_expense_summary(
+                month, year, shared_tid=str(query.from_user.id)
+            )
             sales_summary = sheets.get_month_sales_summary(month, year)
-            
-            balance = sales_summary['total_profit'] - expense_summary['total']
-            balance_emoji = "📈" if balance >= 0 else "📉"
-            
-            text = f"📅 *TỔNG KẾT {month_name.upper()}/{year}*\n\n"
-            text += f"━━━ *💰 Thu nhập* ━━━\n"
-            text += f"🛒 Bán: {sales_summary['sale_count']} | Doanh thu: {format_currency(sales_summary['total_revenue'])}\n"
-            text += f"📈 Lợi nhuận: {format_currency(sales_summary['total_profit'])}\n\n"
-            text += f"━━━ *💸 Chi tiêu* ━━━\n"
-            text += f"📊 Số lần: {expense_summary['count']} | 💸 Tổng: {format_currency(expense_summary['total'])}\n"
-            
-            if expense_summary['by_category']:
-                text += "\n📂 Theo loại:\n"
-                for cat, total in expense_summary['by_category'].items():
-                    emoji = get_category_emoji(cat)
-                    text += f"   {emoji} {cat}: {format_currency(total)}\n"
-            
-            text += f"\n━━━━━━━━━━━━━━━━━\n"
-            text += f"{balance_emoji} *Còn lại: {format_currency(balance)}*"
+            text = format_period_stats_text(
+                f"📅 *TỔNG KẾT {month_name.upper()}/{year}*",
+                sales_summary,
+                expense_summary,
+                include_revenue=True,
+                include_categories=True,
+                markdown=True,
+            )
             
             keyboard = InlineKeyboardMarkup([
                 [
@@ -1006,7 +952,7 @@ Xem báo cáo thu chi và lợi nhuận:
     # Chi tiết chi tiêu tháng cũ
     elif data.startswith("hist_expense_"):
         from services import sheets
-        from utils.formatting import format_currency, get_month_name, get_category_emoji
+        from utils.formatting import get_month_name, format_month_expense_detail
         
         try:
             parts = data.replace("hist_expense_", "").split("_")
@@ -1014,23 +960,13 @@ Xem báo cáo thu chi và lợi nhuận:
             year = int(parts[1])
             month_name = get_month_name(month)
             
-            summary = sheets.get_month_expense_summary(month, year)
-            
-            text = f"📊 CHI TIÊU {month_name.upper()}/{year}\n\n"
-            text += f"📊 Số lần chi: {summary['count']}\n"
-            text += f"💸 Tổng chi: {format_currency(summary['total'])}\n\n"
-            
-            if summary['by_category']:
-                text += "📂 Theo loại:\n"
-                for cat, total in summary['by_category'].items():
-                    emoji = get_category_emoji(cat)
-                    text += f"   {emoji} {cat}: {format_currency(total)}\n"
-            
-            if summary.get('by_day'):
-                text += "\n📅 Theo ngày:\n"
-                sorted_days = sorted(summary['by_day'].items())
-                for day, total in sorted_days:
-                    text += f"   • Ngày {day}: {format_currency(total)}\n"
+            summary = sheets.get_month_expense_summary(
+                month, year, shared_tid=str(query.from_user.id)
+            )
+            text = format_month_expense_detail(
+                f"📊 CHI TIÊU {month_name.upper()}/{year}",
+                summary,
+            )
             
             keyboard = []
             if summary.get('by_day'):
@@ -1057,7 +993,7 @@ Xem báo cáo thu chi và lợi nhuận:
     # Chi tiết chi tiêu theo ngày của tháng cũ
     elif data.startswith("hist_exday_"):
         from services import sheets
-        from utils.formatting import format_currency, get_category_emoji
+        from utils.formatting import format_day_expense_detail
         
         try:
             parts = data.replace("hist_exday_", "").split("_")
@@ -1065,20 +1001,10 @@ Xem báo cáo thu chi và lợi nhuận:
             month = int(parts[1])
             year = int(parts[2])
             
-            expenses = sheets.get_expenses_by_date(day, month, year)
-            
-            if not expenses:
-                text = f"📅 CHI TIÊU NGÀY {day}/{month}/{year}\n\n📭 Không có chi tiêu."
-            else:
-                total = sum(e['amount'] for e in expenses)
-                text = f"📅 CHI TIÊU NGÀY {day}/{month}/{year}\n\n"
-                text += f"📊 Số lần: {len(expenses)} | 💸 Tổng: {format_currency(total)}\n\n"
-                
-                for i, e in enumerate(expenses, 1):
-                    emoji = get_category_emoji(e['category'])
-                    desc = e['description'] or 'N/A'
-                    text += f"{i}. {emoji} {format_currency(e['amount'])}\n"
-                    text += f"   📝 {desc}\n"
+            expenses = sheets.get_expenses_by_date(
+                day, month, year, shared_tid=str(query.from_user.id)
+            )
+            text = format_day_expense_detail(day, month, year, expenses)
             
             keyboard = [
                 [InlineKeyboardButton("🔙 Chi tiêu tháng", callback_data=f"hist_expense_{month}_{year}")],

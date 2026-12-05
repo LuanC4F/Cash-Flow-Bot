@@ -6,7 +6,14 @@ from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import ContextTypes, ConversationHandler, MessageHandler, CallbackQueryHandler, filters
 
 from services import sheets
-from utils.formatting import format_currency, parse_amount, get_month_name, get_category_emoji
+from utils.formatting import (
+    format_currency,
+    parse_amount,
+    get_month_name,
+    get_category_emoji,
+    format_period_stats_text,
+    format_today_expense_detail,
+)
 from utils.security import check_permission, UNAUTHORIZED_MESSAGE
 
 # Conversation states
@@ -572,21 +579,11 @@ async def chi_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def chitieu_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Handle /chitieu command"""
     try:
-        expenses = sheets.get_today_expenses()
-        summary = sheets.get_today_expense_summary()
+        admin_tid = str(update.effective_user.id)
+        expenses = sheets.get_today_expenses(shared_tid=admin_tid)
+        summary = sheets.get_today_expense_summary(shared_tid=admin_tid)
         date = sheets.get_local_date()
-        
-        if not expenses:
-            text = f"💸 CHI TIÊU - {date}\n\n📭 Chưa có chi tiêu nào hôm nay."
-        else:
-            text = f"💸 CHI TIÊU - {date}\n\n"
-            for e in expenses:
-                emoji = get_category_emoji(e['category'])
-                text += f"{emoji} Row {e['row']}: {format_currency(e['amount'])}\n"
-                text += f"   📝 {e['description']}\n\n"
-            
-            text += f"━━━━━━━━━━━━━━━━━\n"
-            text += f"💸 Tổng chi: {format_currency(summary['total'])}"
+        text = format_today_expense_detail(date, expenses, summary, markdown=False)
         
         await update.message.reply_text(text, reply_markup=get_expense_keyboard())
     except Exception as e:
@@ -597,19 +594,15 @@ async def homnay_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Handle /homnay command"""
     try:
         date = sheets.get_local_date()
-        expense_summary = sheets.get_today_expense_summary()
+        expense_summary = sheets.get_today_expense_summary(shared_tid=str(update.effective_user.id))
         sales_summary = sheets.get_today_sales_summary()
-        
-        balance = sales_summary['total_profit'] - expense_summary['total']
-        balance_emoji = "📈" if balance >= 0 else "📉"
-        
-        text = f"📊 TỔNG KẾT {date}\n\n"
-        text += f"━━━ 💰 Thu nhập ━━━\n"
-        text += f"🛒 Bán: {sales_summary['sale_count']} | 📈 Lãi: {format_currency(sales_summary['total_profit'])}\n\n"
-        text += f"━━━ 💸 Chi tiêu ━━━\n"
-        text += f"📊 Số lần: {expense_summary['count']} | 💸 Tổng: {format_currency(expense_summary['total'])}\n\n"
-        text += f"━━━━━━━━━━━━━━━━━\n"
-        text += f"{balance_emoji} Còn lại: {format_currency(balance)}"
+        text = format_period_stats_text(
+            f"📊 TỔNG KẾT {date}",
+            sales_summary,
+            expense_summary,
+            include_revenue=False,
+            markdown=False,
+        )
         
         await update.message.reply_text(text, reply_markup=get_expense_keyboard())
     except Exception as e:
@@ -619,21 +612,16 @@ async def homnay_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
 async def thang_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Handle /thang command"""
     try:
-        expense_summary = sheets.get_month_expense_summary()
+        expense_summary = sheets.get_month_expense_summary(shared_tid=str(update.effective_user.id))
         sales_summary = sheets.get_month_sales_summary()
         month_name = get_month_name(expense_summary['month'])
-        
-        balance = sales_summary['total_profit'] - expense_summary['total']
-        balance_emoji = "📈" if balance >= 0 else "📉"
-        
-        text = f"📅 TỔNG KẾT {month_name.upper()}/{expense_summary['year']}\n\n"
-        text += f"━━━ 💰 Thu nhập ━━━\n"
-        text += f"🛒 Bán: {sales_summary['sale_count']} | Doanh thu: {format_currency(sales_summary['total_revenue'])}\n"
-        text += f"📈 Lợi nhuận: {format_currency(sales_summary['total_profit'])}\n\n"
-        text += f"━━━ 💸 Chi tiêu ━━━\n"
-        text += f"📊 Số lần: {expense_summary['count']} | 💸 Tổng: {format_currency(expense_summary['total'])}\n\n"
-        text += f"━━━━━━━━━━━━━━━━━\n"
-        text += f"{balance_emoji} Còn lại: {format_currency(balance)}"
+        text = format_period_stats_text(
+            f"📅 TỔNG KẾT {month_name.upper()}/{expense_summary['year']}",
+            sales_summary,
+            expense_summary,
+            include_revenue=True,
+            markdown=False,
+        )
         
         await update.message.reply_text(text, reply_markup=get_expense_keyboard())
     except Exception as e:

@@ -494,8 +494,9 @@ def edit_expense(row_num: int, field: str, value) -> bool:
         return False
 
 
-def get_today_expenses() -> List[Dict]:
-    """Get today's expenses"""
+def get_today_expenses(shared_tid: str = None) -> List[Dict]:
+    """Get today's expenses.
+    shared_tid: nếu có, kèm các khoản Sống chung do user này ghi."""
     sheet = get_client().worksheet(config.SHEET_EXPENSES)
     records = safe_get_records(sheet)
     
@@ -504,33 +505,61 @@ def get_today_expenses() -> List[Dict]:
     
     for i, row in enumerate(records, start=2):
         if row.get('Date', '') == today:
+            try:
+                amt = float(row.get('Amount', 0) or 0)
+            except (ValueError, TypeError):
+                amt = 0
             expenses.append({
                 'row': i,
                 'date': row.get('Date', ''),
-                'amount': row.get('Amount', 0),
+                'amount': amt,
                 'description': row.get('Description', ''),
-                'category': row.get('Category', '')
+                'category': row.get('Category', ''),
+                'is_shared': False,
             })
+    
+    if shared_tid:
+        tid = _normalize_tid(shared_tid)
+        for i, row in enumerate(_get_all_shared_records(), start=2):
+            if row.get('Date', '') == today and _normalize_tid(row.get('AddedByTid', '')) == tid:
+                item = _parse_shared_row(row, i)
+                if item['amount']:
+                    item['is_shared'] = True
+                    expenses.append(item)
     
     return expenses
 
 
-def get_today_expense_summary() -> Dict:
-    """Get today's expense summary (personal only, no shared)"""
-    expenses = get_today_expenses()
+def get_today_expense_summary(shared_tid: str = None) -> Dict:
+    """Get today's expense summary.
+    shared_tid: nếu có, cộng thêm các khoản Sống chung do user này ghi."""
+    expenses = get_today_expenses(shared_tid=shared_tid)
     
-    total = sum(e['amount'] for e in expenses)
-    
-    # Total by category
+    personal_total = 0
+    personal_count = 0
+    shared_total = 0
+    shared_count = 0
     by_category = {}
+    
     for e in expenses:
+        amt = float(e.get('amount', 0) or 0)
         cat = e.get('category') or 'Other'
-        by_category[cat] = by_category.get(cat, 0) + e['amount']
+        by_category[cat] = by_category.get(cat, 0) + amt
+        if e.get('is_shared'):
+            shared_total += amt
+            shared_count += 1
+        else:
+            personal_total += amt
+            personal_count += 1
     
     return {
-        'count': len(expenses),
-        'total': total,
-        'by_category': by_category
+        'count': personal_count + shared_count,
+        'total': personal_total + shared_total,
+        'personal_count': personal_count,
+        'personal_total': personal_total,
+        'shared_count': shared_count,
+        'shared_total': shared_total,
+        'by_category': by_category,
     }
 
 
@@ -545,8 +574,10 @@ def get_month_expense_summary(month: int = None, year: int = None, shared_tid: s
     sheet = get_client().worksheet(config.SHEET_EXPENSES)
     records = safe_get_records(sheet)
     
-    total = 0
-    count = 0
+    personal_total = 0
+    personal_count = 0
+    shared_total = 0
+    shared_count = 0
     by_category = {}
     by_day = {}  # Thêm thống kê theo ngày
     
@@ -556,15 +587,15 @@ def get_month_expense_summary(month: int = None, year: int = None, shared_tid: s
             try:
                 dt = datetime.strptime(date_str, '%d/%m/%Y')
                 if dt.month == month and dt.year == year:
-                    amount = row.get('Amount', 0) or 0
+                    amount = float(row.get('Amount', 0) or 0)
                     category = row.get('Category', 'Other') or 'Other'
                     day = dt.day
                     
-                    total += amount
-                    count += 1
+                    personal_total += amount
+                    personal_count += 1
                     by_category[category] = by_category.get(category, 0) + amount
                     by_day[day] = by_day.get(day, 0) + amount
-            except ValueError:
+            except (ValueError, TypeError):
                 pass
     
     if shared_tid:
@@ -578,16 +609,20 @@ def get_month_expense_summary(month: int = None, year: int = None, shared_tid: s
             except (ValueError, TypeError):
                 continue
             if dt.month == month and dt.year == year and amount:
-                total += amount
-                count += 1
+                shared_total += amount
+                shared_count += 1
                 by_category['Shared'] = by_category.get('Shared', 0) + amount
                 by_day[dt.day] = by_day.get(dt.day, 0) + amount
     
     return {
         'month': month,
         'year': year,
-        'count': count,
-        'total': total,
+        'count': personal_count + shared_count,
+        'total': personal_total + shared_total,
+        'personal_count': personal_count,
+        'personal_total': personal_total,
+        'shared_count': shared_count,
+        'shared_total': shared_total,
         'by_category': by_category,
         'by_day': by_day
     }
@@ -609,19 +644,26 @@ def get_expenses_by_date(day: int, month: int = None, year: int = None, shared_t
     expenses = []
     for i, row in enumerate(records, start=2):
         if row.get('Date', '') == target_date:
+            try:
+                amt = float(row.get('Amount', 0) or 0)
+            except (ValueError, TypeError):
+                amt = 0
             expenses.append({
                 'row': i,
                 'date': row.get('Date', ''),
-                'amount': row.get('Amount', 0),
+                'amount': amt,
                 'description': row.get('Description', ''),
-                'category': row.get('Category', '')
+                'category': row.get('Category', ''),
+                'is_shared': False,
             })
     
     if shared_tid:
         tid = _normalize_tid(shared_tid)
         for i, row in enumerate(_get_all_shared_records(), start=2):
             if row.get('Date', '') == target_date and _normalize_tid(row.get('AddedByTid', '')) == tid:
-                expenses.append(_parse_shared_row(row, i))
+                item = _parse_shared_row(row, i)
+                item['is_shared'] = True
+                expenses.append(item)
     
     return expenses
 
@@ -656,9 +698,9 @@ def delete_expense(row_num: int) -> bool:
 
 # ==================== AVAILABLE MONTHS ====================
 
-def get_available_months() -> List[Dict]:
+def get_available_months(shared_tid: str = None) -> List[Dict]:
     """
-    Get all months that have saved data (Sales or Expenses).
+    Get all months that have saved data (Sales, Expenses, or user's Shared expenses).
     Returns sorted list of {month, year} dicts, newest first.
     Excludes current month (already has its own button).
     """
@@ -691,6 +733,20 @@ def get_available_months() -> List[Dict]:
                     pass
     except Exception:
         pass
+
+    # Scan Chi_Shared sheet for this user (if shared_tid provided)
+    if shared_tid:
+        tid = _normalize_tid(shared_tid)
+        for row in _get_all_shared_records():
+            if _normalize_tid(row.get('AddedByTid', '')) != tid:
+                continue
+            date_str = row.get('Date', '')
+            if date_str:
+                try:
+                    dt = datetime.strptime(date_str, '%d/%m/%Y')
+                    months_set.add((dt.month, dt.year))
+                except ValueError:
+                    pass
     
     # Exclude current month
     now = datetime.now(config.VN_TIMEZONE)
